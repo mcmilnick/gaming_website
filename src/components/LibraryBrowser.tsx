@@ -44,7 +44,19 @@ export function LibraryBrowser() {
   const includeMods = searchParams.get("includeMods") === "1";
   const page = Math.max(1, Number(searchParams.get("page")) || 1);
 
-  const consoles = useMemo(() => getDistinctConsoles(entries), [entries]);
+  // Scoped to the status filter (not search, not source - same as before),
+  // so picking "Completed" only offers the consoles you actually have a
+  // completed game on. The currently selected console is kept in the list
+  // even if it falls out of that narrower set, so the dropdown never ends
+  // up showing a selected value that isn't one of its own options.
+  const consoles = useMemo(() => {
+    const scopedEntries = statusFilter ? entries.filter((entry) => entry.status === statusFilter) : entries;
+    const scoped = getDistinctConsoles(scopedEntries);
+    if (consoleFilter && !scoped.includes(consoleFilter)) {
+      return [...scoped, consoleFilter].sort((a, b) => a.localeCompare(b));
+    }
+    return scoped;
+  }, [entries, statusFilter, consoleFilter]);
 
   // Only need catalog details (mod/hack flag, cover art) for games actually
   // in the library - a small, known set of ids - not the whole ~150k-game
