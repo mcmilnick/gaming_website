@@ -27,6 +27,14 @@ export type LibraryEntry = {
   notes: string;
   addedAt: string;
   updatedAt: string;
+  // Set the moment status becomes "completed", cleared the moment it stops
+  // being "completed" - so it's specifically "when did this become
+  // completed", not "when was this entry last touched at all" (that's
+  // already what updatedAt means). Null for anything never completed, and
+  // for entries saved before this field existed - there's no way to
+  // recover that date for those, so null (sorts to the end, see
+  // sortByDateCompleted) is the honest answer rather than a guess.
+  completedAt: string | null;
 };
 
 export type LibraryEntryInput = Pick<
@@ -41,7 +49,12 @@ const store = createLocalStore<LibraryEntry>(
   // every base title at the time was Game Boy, so that's a safe backfill.
   // Entries saved before `releaseMonth` existed just don't have it - null
   // (year-only) is the correct read for those regardless.
-  (entry) => ({ ...entry, console: entry.console ?? "Game Boy", releaseMonth: entry.releaseMonth ?? null })
+  (entry) => ({
+    ...entry,
+    console: entry.console ?? "Game Boy",
+    releaseMonth: entry.releaseMonth ?? null,
+    completedAt: entry.completedAt ?? null,
+  })
 );
 
 export function getLibrary(): LibraryEntry[] {
@@ -66,7 +79,15 @@ export function addToLibrary(game: LibraryEntryInput, status: LibraryStatus = "w
   const now = new Date().toISOString();
   store.writeAll([
     ...entries,
-    { ...game, status, userRating: null, notes: "", addedAt: now, updatedAt: now },
+    {
+      ...game,
+      status,
+      userRating: null,
+      notes: "",
+      addedAt: now,
+      updatedAt: now,
+      completedAt: status === "completed" ? now : null,
+    },
   ]);
 }
 
@@ -82,7 +103,18 @@ export function updateEntry(
   const index = entries.findIndex((entry) => entry.id === id);
   if (index === -1) return;
   const next = [...entries];
-  next[index] = { ...next[index], ...patch, updatedAt: new Date().toISOString() };
+  const current = next[index];
+
+  // Only touches completedAt on an actual status change - not on a rating
+  // or notes edit, and not on re-saving the status it already had - so it
+  // stays "the moment this became completed", not "the last time this
+  // entry's status field happened to be written".
+  let completedAt = current.completedAt;
+  if (patch.status && patch.status !== current.status) {
+    completedAt = patch.status === "completed" ? new Date().toISOString() : null;
+  }
+
+  next[index] = { ...current, ...patch, completedAt, updatedAt: new Date().toISOString() };
   store.writeAll(next);
 }
 
@@ -91,7 +123,14 @@ export function updateEntry(
 // core rather than forking it. Both are Library-only - the base catalog has
 // no "added" or "rating" concept, since those are about your relationship to
 // the game, not the game itself.
-export type LibrarySortOption = SortOption | "rating" | "-rating" | "addedAt" | "-addedAt";
+export type LibrarySortOption =
+  | SortOption
+  | "rating"
+  | "-rating"
+  | "addedAt"
+  | "-addedAt"
+  | "completedAt"
+  | "-completedAt";
 
 export const LIBRARY_SORT_OPTIONS: { value: LibrarySortOption; label: string }[] = [
   ...SORT_OPTIONS,
@@ -99,6 +138,8 @@ export const LIBRARY_SORT_OPTIONS: { value: LibrarySortOption; label: string }[]
   { value: "rating", label: "My rating (low to high)" },
   { value: "-addedAt", label: "Added to Lib (recent to old)" },
   { value: "addedAt", label: "Added to Lib (old to recent)" },
+  { value: "-completedAt", label: "Date completed (recent to old)" },
+  { value: "completedAt", label: "Date completed (old to recent)" },
 ];
 
 const VALID_LIBRARY_SORTS: LibrarySortOption[] = LIBRARY_SORT_OPTIONS.map((option) => option.value);
@@ -126,5 +167,25 @@ export function sortByDateAdded<T extends { addedAt: string }>(entries: T[], sor
   return [...entries].sort((a, b) => {
     const diff = a.addedAt.localeCompare(b.addedAt);
     return sort === "addedAt" ? diff : -diff;
+  });
+}
+
+export function isDateCompletedSort(sort: LibrarySortOption): sort is "completedAt" | "-completedAt" {
+  return sort === "completedAt" || sort === "-completedAt";
+}
+
+// Never-completed (or completed before this field existed) entries sort to
+// the end regardless of direction - same "missing sorts last either way"
+// rule the release-date and time-to-beat sorts already use elsewhere.
+export function sortByDateCompleted<T extends { completedAt: string | null }>(
+  entries: T[],
+  sort: LibrarySortOption
+): T[] {
+  return [...entries].sort((a, b) => {
+    if (a.completedAt === null && b.completedAt === null) return 0;
+    if (a.completedAt === null) return 1;
+    if (b.completedAt === null) return -1;
+    const diff = a.completedAt.localeCompare(b.completedAt);
+    return sort === "completedAt" ? diff : -diff;
   });
 }

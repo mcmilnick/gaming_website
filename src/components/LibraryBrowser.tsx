@@ -11,6 +11,8 @@ import {
   sortByRating,
   isDateAddedSort,
   sortByDateAdded,
+  isDateCompletedSort,
+  sortByDateCompleted,
   LIBRARY_SORT_OPTIONS,
 } from "@/lib/library";
 import { filterAndSortByCatalog, getDistinctConsoles } from "@/lib/catalogSearch";
@@ -122,6 +124,10 @@ export function LibraryBrowser() {
     if (isDateAddedSort(sort)) {
       const searched = filterAndSortByCatalog(eligible, { search, console: consoleFilter });
       return sortByDateAdded(searched, sort);
+    }
+    if (isDateCompletedSort(sort)) {
+      const searched = filterAndSortByCatalog(eligible, { search, console: consoleFilter });
+      return sortByDateCompleted(searched, sort);
     }
     return filterAndSortByCatalog(eligible, { search, console: consoleFilter, sort });
   }, [entriesWithTimeToBeat, statusFilter, source, includeMods, search, consoleFilter, sort, catalogById]);
